@@ -1,5 +1,6 @@
 import type { Request, Response } from 'express';
 import { z } from 'zod';
+import { logger } from '../config/logger';
 import { SessionManager } from '../core/session-manager';
 
 const manager = SessionManager.getInstance();
@@ -111,12 +112,31 @@ export async function sendText(req: Request, res: Response): Promise<void> {
   const body = validateBody(SendTextSchema, req.body, res);
   if (!body) return;
 
+  let jid: string | null = null;
   try {
-    const jid = await session.resolveJid(body.phone);
+    jid = await session.resolveJid(body.phone);
     const result = await session.sendText(jid, body.message);
     res.json({ success: true, instance: name, messageId: result?.key.id, jid });
   } catch (err) {
-    res.status(500).json({ success: false, error: (err as Error).message });
+    const boom = err as { output?: { statusCode?: number }; data?: unknown; stack?: string };
+    logger.error(
+      {
+        instance: name,
+        phone: body.phone,
+        jid,
+        error: (err as Error).message,
+        statusCode: boom?.output?.statusCode,
+        data: boom?.data,
+        stack: boom?.stack,
+      },
+      'Failed to send text message via REST API',
+    );
+    res.status(500).json({
+      success: false,
+      error: (err as Error).message,
+      ...(jid ? { jid } : {}),
+      ...(boom?.output?.statusCode !== undefined ? { statusCode: boom.output.statusCode } : {}),
+    });
   }
 }
 

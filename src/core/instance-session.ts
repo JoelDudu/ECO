@@ -410,7 +410,24 @@ export class InstanceSession {
   async sendText(jid: string, text: string): Promise<WAMessage | undefined> {
     this.assertConnected();
     await this.rateLimiter.waitForSlot();
-    const result = await this.socket?.sendMessage(jid, { text });
+    let result: WAMessage | undefined;
+    try {
+      result = await this.socket?.sendMessage(jid, { text });
+    } catch (err) {
+      const boom = err as { output?: { statusCode?: number }; data?: unknown; stack?: string };
+      logger.error(
+        {
+          instance: this.name,
+          jid,
+          error: (err as Error).message,
+          statusCode: boom?.output?.statusCode,
+          data: boom?.data,
+          stack: boom?.stack,
+        },
+        'Failed to send text message via Baileys',
+      );
+      throw err;
+    }
     if (result?.key.id) {
       this.storeMessage(result);
       const chatMsg: ChatMessage = {
@@ -577,16 +594,29 @@ export class InstanceSession {
       const with9 = digits.length === 13 ? digits : `55${ddd}9${digits.slice(4)}`;
       const without9 = digits.length === 13 ? `55${ddd}${digits.slice(5)}` : digits;
 
+      const candidates = [`${with9}@s.whatsapp.net`, `${without9}@s.whatsapp.net`] as const;
       try {
-        const results = await this.socket?.onWhatsApp(
-          `${with9}@s.whatsapp.net`,
-          `${without9}@s.whatsapp.net`,
-        );
+        const results = await this.socket?.onWhatsApp(candidates[0], candidates[1]);
         // Fix TS18048: results pode ser undefined
         const valid = (results ?? []).find((r) => r.exists);
         if (valid?.jid) return valid.jid;
-      } catch {
-        // Silencia e retorna JID padrão
+        logger.warn(
+          { instance: this.name, phone, candidates, resultsCount: (results ?? []).length },
+          'onWhatsApp returned no existing JID — falling back to raw JID',
+        );
+      } catch (err) {
+        const boom = err as { output?: { statusCode?: number }; data?: unknown };
+        logger.warn(
+          {
+            instance: this.name,
+            phone,
+            candidates,
+            error: (err as Error).message,
+            statusCode: boom?.output?.statusCode,
+            data: boom?.data,
+          },
+          'onWhatsApp lookup failed in resolveJid — falling back to raw JID',
+        );
       }
     }
 
@@ -790,7 +820,7 @@ export class InstanceSession {
           } else if (this._phone) {
             delay =
               RECONNECT_DELAYS_MS[
-                Math.min(this._reconnectAttempt, RECONNECT_DELAYS_MS.length - 1)
+              Math.min(this._reconnectAttempt, RECONNECT_DELAYS_MS.length - 1)
               ] ?? 300_000;
             this._reconnectAttempt++;
           } else {

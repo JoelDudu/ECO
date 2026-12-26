@@ -19,6 +19,27 @@ function getSessionOr404(name: string, res: Response) {
   return session;
 }
 
+// Helper para extrair metadados seguros de erro (ex.: Boom do Baileys)
+function getErrorMeta(err: unknown): {
+  message: string;
+  statusCode?: number | undefined;
+  data?: unknown;
+  stack?: string | undefined;
+} {
+  const boom = err as {
+    message?: string;
+    output?: { statusCode?: number };
+    data?: unknown;
+    stack?: string;
+  };
+  return {
+    message: boom?.message ?? String(err),
+    statusCode: boom?.output?.statusCode,
+    data: boom?.data,
+    stack: boom?.stack,
+  };
+}
+
 // ── Status do Sistema ────────────────────────────────────────────────────────
 dashboardApiRouter.get('/status', async (_req: Request, res: Response) => {
   const manager = SessionManager.getInstance();
@@ -252,12 +273,29 @@ dashboardApiRouter.post(
       return;
     }
 
+    const target = decodeURIComponent(jid);
     try {
-      const target = decodeURIComponent(jid);
       const sent = await session.sendText(target, text);
       res.json({ success: true, message: sent });
     } catch (err) {
-      res.status(500).json({ success: false, error: (err as Error).message });
+      const meta = getErrorMeta(err);
+      logger.error(
+        {
+          instance: name,
+          jid: target,
+          error: meta.message,
+          statusCode: meta.statusCode,
+          data: meta.data,
+          stack: meta.stack,
+        },
+        'Failed to send chat message from dashboard',
+      );
+      res.status(500).json({
+        success: false,
+        error: meta.message,
+        jid: target,
+        ...(meta.statusCode !== undefined ? { statusCode: meta.statusCode } : {}),
+      });
     }
   },
 );
@@ -274,17 +312,37 @@ dashboardApiRouter.post('/instances/:name/send/text', async (req: Request, res: 
     return;
   }
 
+  let resolvedJid: string | null = null;
   try {
-    const jid = await session.resolveJid(String(phone));
-    const result = await session.sendText(jid, String(message));
+    resolvedJid = await session.resolveJid(String(phone));
+    const result = await session.sendText(resolvedJid, String(message));
     res.json({
       success: true,
       messageId: result?.key?.id,
       timestamp: result?.messageTimestamp,
       status: 'sent',
+      jid: resolvedJid,
     });
   } catch (err) {
-    res.status(400).json({ success: false, error: (err as Error).message });
+    const meta = getErrorMeta(err);
+    logger.error(
+      {
+        instance: name,
+        phone: String(phone),
+        jid: resolvedJid,
+        error: meta.message,
+        statusCode: meta.statusCode,
+        data: meta.data,
+        stack: meta.stack,
+      },
+      'Failed to send test text message from dashboard',
+    );
+    res.status(400).json({
+      success: false,
+      error: meta.message,
+      ...(resolvedJid ? { jid: resolvedJid } : {}),
+      ...(meta.statusCode !== undefined ? { statusCode: meta.statusCode } : {}),
+    });
   }
 });
 
