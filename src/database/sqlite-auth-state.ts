@@ -115,6 +115,7 @@ export async function useSQLiteAuthState(instanceName: string): Promise<{
   state: AuthenticationState;
   saveCreds: () => Promise<void>;
   clearAuth: () => void;
+  closeDb: () => void;
 }> {
   const db = openDatabase(instanceName);
 
@@ -149,6 +150,7 @@ export async function useSQLiteAuthState(instanceName: string): Promise<{
       const result: { [id: string]: SignalDataTypeMap[T] } = {};
 
       for (const id of ids) {
+        if (!db.open) return Promise.resolve(result);
         const row = (getKey.get as (type: string, id: string) => { value: string } | undefined)(
           type,
           id,
@@ -168,6 +170,7 @@ export async function useSQLiteAuthState(instanceName: string): Promise<{
     set(
       data: { [T in keyof SignalDataTypeMap]?: { [id: string]: SignalDataTypeMap[T] | null } },
     ): Promise<void> {
+      if (!db.open) return Promise.resolve();
       // Transação atômica: todas as chaves salvas juntas ou nenhuma
       const transaction = db.transaction(() => {
         for (const [type, ids] of Object.entries(data)) {
@@ -196,6 +199,7 @@ export async function useSQLiteAuthState(instanceName: string): Promise<{
    * Chamado automaticamente pelo Baileys via `sock.ev.on('creds.update', saveCreds)`.
    */
   async function saveCreds(): Promise<void> {
+    if (!db.open) return;
     const serialized = encrypt(JSON.stringify(creds, BufferJSON.replacer));
     (upsertCreds.run as (id: string, value: string) => void)('default', serialized);
     logger.debug({ instanceName }, 'Credentials saved to SQLite');
@@ -206,6 +210,7 @@ export async function useSQLiteAuthState(instanceName: string): Promise<{
    * Chamado ao fazer logout ou deletar uma instância.
    */
   function clearAuth(): void {
+    if (!db.open) return;
     const clear = db.transaction(() => {
       db.prepare('DELETE FROM auth_creds').run();
       db.prepare('DELETE FROM auth_keys').run();
@@ -214,7 +219,17 @@ export async function useSQLiteAuthState(instanceName: string): Promise<{
     logger.info({ instanceName }, 'Auth state cleared from SQLite');
   }
 
-  return { state: { creds, keys }, saveCreds, clearAuth };
+  /**
+   * Fecha a conexão SQLite desta instância para liberar locks e arquivos WAL/SHM.
+   */
+  function closeDb(): void {
+    if (db.open) {
+      db.close();
+      logger.debug({ instanceName }, 'SQLite database handle closed');
+    }
+  }
+
+  return { state: { creds, keys }, saveCreds, clearAuth, closeDb };
 }
 
 /**

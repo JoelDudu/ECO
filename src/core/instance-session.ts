@@ -163,6 +163,7 @@ export class InstanceSession {
 
   private socket: BaileysSocket | null = null;
   private clearAuth: (() => void) | null = null;
+  private closeAuthDb: (() => void) | null = null;
   private saveCreds: (() => Promise<void>) | null = null;
 
   private _status: ConnectionStatus = 'close';
@@ -310,9 +311,15 @@ export class InstanceSession {
       }
     }
 
-    const { state, saveCreds, clearAuth } = await useSQLiteAuthState(this.name);
+    if (this.closeAuthDb) {
+      this.closeAuthDb();
+      this.closeAuthDb = null;
+    }
+
+    const { state, saveCreds, clearAuth, closeDb } = await useSQLiteAuthState(this.name);
     this.saveCreds = saveCreds;
     this.clearAuth = clearAuth;
+    this.closeAuthDb = closeDb;
 
     let version: [number, number, number] | undefined;
     try {
@@ -396,6 +403,11 @@ export class InstanceSession {
     if (clearSession && this.clearAuth) {
       this.clearAuth();
       logger.info({ instance: this.name }, 'Session cleared from database');
+    }
+
+    if (this.closeAuthDb) {
+      this.closeAuthDb();
+      this.closeAuthDb = null;
     }
 
     this._isDisconnecting = false;
@@ -819,7 +831,7 @@ export class InstanceSession {
           } else if (this._phone) {
             delay =
               RECONNECT_DELAYS_MS[
-                Math.min(this._reconnectAttempt, RECONNECT_DELAYS_MS.length - 1)
+              Math.min(this._reconnectAttempt, RECONNECT_DELAYS_MS.length - 1)
               ] ?? 300_000;
             this._reconnectAttempt++;
           } else {

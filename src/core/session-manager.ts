@@ -132,24 +132,38 @@ export class SessionManager {
     if (!session) {
       // Instância não está em memória, mas pode ter banco salvo
       if (clearSession) {
-        const dbPath = path.join(this.sessionsDir, `${cleanName}.db`);
-        if (fs.existsSync(dbPath)) {
-          fs.unlinkSync(dbPath);
-          // Remove arquivos WAL se existirem
-          for (const f of [`${dbPath}-shm`, `${dbPath}-wal`]) {
-            if (fs.existsSync(f)) fs.unlinkSync(f);
-          }
-          logger.info({ instance: cleanName }, 'Session database removed');
-          return true;
-        }
+        return this.removeSessionFiles(cleanName);
       }
       return false;
     }
 
     await session.disconnect(clearSession);
     this.sessions.delete(cleanName);
+
+    if (clearSession) {
+      this.removeSessionFiles(cleanName);
+    }
+
     logger.info({ instance: cleanName, clearSession }, 'Instance deleted');
     return true;
+  }
+
+  /**
+   * Remove os arquivos SQLite (.db, -shm, -wal) de uma sessão do disco.
+   */
+  private removeSessionFiles(cleanName: string): boolean {
+    const dbPath = path.join(this.sessionsDir, `${cleanName}.db`);
+    let removed = false;
+    for (const filePath of [dbPath, `${dbPath}-shm`, `${dbPath}-wal`]) {
+      if (fs.existsSync(filePath)) {
+        fs.unlinkSync(filePath);
+        removed = true;
+      }
+    }
+    if (removed) {
+      logger.info({ instance: cleanName }, 'Session database files removed');
+    }
+    return removed;
   }
 
   /**
