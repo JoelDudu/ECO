@@ -2,7 +2,7 @@ import { defineConfig } from 'tsup';
 
 export default defineConfig({
   entry: ['src/server.ts'],
-  format: ['cjs'],
+  format: ['esm'],
   target: 'node20',
   outDir: 'dist',
   clean: true,
@@ -10,11 +10,15 @@ export default defineConfig({
   splitting: false,
   bundle: true,
   minify: false,
+  banner: {
+    js: "import { createRequire as __ecoCreateRequire } from 'module'; const require = __ecoCreateRequire(import.meta.url);",
+  },
   external: [
-    // Native bindings — não fazer bundle
+    // Native bindings e pacotes ESM — não fazer bundle
     'better-sqlite3',
     'sharp',
     '@prisma/client',
+    '@whiskeysockets/baileys',
   ],
   esbuildOptions(options) {
     options.platform = 'node';

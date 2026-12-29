@@ -330,7 +330,6 @@ export class InstanceSession {
     this.socket = makeWASocket({
       ...(version ? { version } : {}),
       logger: silentLogger,
-      printQRInTerminal: false,
       syncFullHistory: false,
       shouldSyncHistoryMessage: () => false,
       shouldIgnoreJid: (jid) => isJidStatusBroadcast(jid),
