@@ -831,7 +831,7 @@ export class InstanceSession {
           } else if (this._phone) {
             delay =
               RECONNECT_DELAYS_MS[
-              Math.min(this._reconnectAttempt, RECONNECT_DELAYS_MS.length - 1)
+                Math.min(this._reconnectAttempt, RECONNECT_DELAYS_MS.length - 1)
               ] ?? 300_000;
             this._reconnectAttempt++;
           } else {
